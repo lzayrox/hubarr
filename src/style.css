@@ -309,6 +309,7 @@ body {
 
 html.mpv-overlay,
 html.mpv-overlay body,
-html.mpv-overlay #app {
+html.mpv-overlay #app,
+html.mpv-overlay .app-shell {
   background: transparent !important;
 }
