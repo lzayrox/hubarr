@@ -1,0 +1,9 @@
+/node_modules
+/dist
+/public
+/server/target
+/src-tauri/target
+.env
+*.db
+*.db-wal
+*.db-shm

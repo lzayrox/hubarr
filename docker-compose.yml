@@ -1,0 +1,28 @@
+services:
+  hubarr:
+    build: .
+    image: hubarr:1.0.0
+    container_name: hubarr
+    restart: unless-stopped
+    user: "1000:1000"
+    env_file:
+      - .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+      DATABASE_URL: "sqlite:///data/data.db?mode=rwc"
+      STORAGE_ROOT: "/mnt/Storage"
+      STATIC_DIR: "/app/dist"
+      TZ: "America/Bogota"
+    volumes:
+      - ../data/hubarr:/data
+      - /mnt/Storage:/mnt/Storage:ro
+    networks:
+      - media
+      - apps
+
+networks:
+  media:
+    external: true
+  apps:
+    external: true

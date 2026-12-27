@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.env.example
+.editorconfig
+server/target/
+src-tauri/target/
+node_modules/
+dist/
+public/
+*.db
+*.db-wal
+*.db-shm
