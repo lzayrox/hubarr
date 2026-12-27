@@ -5,9 +5,10 @@ import { webPlatform } from './web'
 
 const VALID_TARGETS: ReadonlySet<string> = new Set<PlatformTarget>(['web', 'desktop', 'tizen'])
 
-/** Returns true when executing inside a Tauri desktop webview. */
+/** Returns true when executing inside a Tauri or QtWebEngine desktop host. */
 export function isDesktopRuntime(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  if (typeof window === 'undefined') return false
+  return '__TAURI_INTERNALS__' in window || '__HUBARR_QT__' in window || 'qt' in window
 }
 
 /** Returns true when executing inside a Samsung Tizen TV runtime. */

@@ -39,6 +39,7 @@ import {
 } from '../api'
 import {
   hasNativeMpv,
+  isDockedNativeMpv,
   listenMpvActivity,
   listenMpvState,
   mpvLoad,
@@ -153,6 +154,7 @@ const hoverRatio = ref<number | null>(null)
 const activeMenu = ref<ActiveMenu>(null)
 
 const usingNativeMpv = hasNativeMpv()
+const usingDockedMpv = isDockedNativeMpv()
 const mpvTracks = ref<MpvTrackInfo[]>([])
 const mpvActiveAudioId = ref<number | null>(null)
 
@@ -506,6 +508,9 @@ function destroyPlayer() {
   }
   if (usingNativeMpv) {
     void mpvStop().catch(() => undefined)
+    if (!usingDockedMpv) {
+      document.documentElement.classList.remove('mpv-overlay')
+    }
     mpvTracks.value = []
     mpvActiveAudioId.value = null
     mpvEndedHandled = false
@@ -546,6 +551,9 @@ async function attachStream(info: PlaybackInfo) {
 
     destroyPlayer()
     lastLoadedStreamUrl = directUrl
+    if (!usingDockedMpv) {
+      document.documentElement.classList.add('mpv-overlay')
+    }
     isBuffering.value = true
 
     try {
@@ -956,7 +964,7 @@ watch(
 watch(
   [showControls, activeMenu],
   ([visible, menu]) => {
-    if (!usingNativeMpv) return
+    if (!usingDockedMpv) return
     if (menu !== null) {
       void mpvSetControlsHeight(380).catch(() => undefined)
     } else if (visible) {
@@ -991,7 +999,14 @@ onUnmounted(() => {
 <template>
   <section
     ref="playerRef"
-    :class="['player-page', { 'hide-cursor': !showControls && !usingNativeMpv, 'mpv-dock': usingNativeMpv }]"
+    :class="[
+      'player-page',
+      {
+        'hide-cursor': !showControls && !usingDockedMpv,
+        'mpv-dock': usingDockedMpv,
+        'mpv-overlay': usingNativeMpv && !usingDockedMpv,
+      },
+    ]"
     :aria-label="`Playing ${title}`"
     @mousemove="revealControls"
     @mouseleave="isPlaying && activeMenu === null && (controlsVisible = false)"
@@ -1389,6 +1404,10 @@ onUnmounted(() => {
 
   &.hide-cursor {
     cursor: none;
+  }
+
+  &.mpv-overlay {
+    background: transparent;
   }
 
   &.mpv-dock {

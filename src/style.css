@@ -306,3 +306,9 @@ body {
   background-color: var(--bg-app);
   color: var(--text-primary);
 }
+
+html.mpv-overlay,
+html.mpv-overlay body,
+html.mpv-overlay #app {
+  background: transparent !important;
+}
