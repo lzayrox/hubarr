@@ -95,6 +95,10 @@ export function mpvSetSubtitleTrack(id: number | null): Promise<void> {
   return invokeMpv('mpv_set_subtitle_track', { id })
 }
 
+export function mpvSetControlsHeight(height: number): Promise<void> {
+  return invokeMpv('mpv_set_controls_height', { height })
+}
+
 export function mpvStop(): Promise<void> {
   return invokeMpv('mpv_stop')
 }

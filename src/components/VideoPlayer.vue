@@ -43,6 +43,7 @@ import {
   mpvLoad,
   mpvSeek,
   mpvSetAudioTrack,
+  mpvSetControlsHeight,
   mpvSetMuted,
   mpvSetPaused,
   mpvSetSpeed,
@@ -497,7 +498,6 @@ function destroyPlayer() {
   }
   if (usingNativeMpv) {
     void mpvStop().catch(() => undefined)
-    document.documentElement.classList.remove('mpv-active')
     mpvTracks.value = []
     mpvActiveAudioId.value = null
     mpvEndedHandled = false
@@ -538,7 +538,6 @@ async function attachStream(info: PlaybackInfo) {
 
     destroyPlayer()
     lastLoadedStreamUrl = directUrl
-    document.documentElement.classList.add('mpv-active')
     isBuffering.value = true
 
     try {
@@ -940,6 +939,11 @@ watch(
   { immediate: true },
 )
 
+watch(activeMenu, (menu) => {
+  if (!usingNativeMpv) return
+  void mpvSetControlsHeight(menu ? 380 : 96).catch(() => undefined)
+})
+
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
   document.addEventListener('fullscreenchange', syncFullscreen)
@@ -964,7 +968,7 @@ onUnmounted(() => {
 <template>
   <section
     ref="playerRef"
-    :class="['player-page', { 'hide-cursor': !showControls, 'native-mpv': usingNativeMpv }]"
+    :class="['player-page', { 'hide-cursor': !showControls && !usingNativeMpv, 'mpv-dock': usingNativeMpv }]"
     :aria-label="`Playing ${title}`"
     @mousemove="revealControls"
     @mouseleave="isPlaying && activeMenu === null && (controlsVisible = false)"
@@ -1364,8 +1368,45 @@ onUnmounted(() => {
     cursor: none;
   }
 
-  &.native-mpv {
-    background: transparent;
+  &.mpv-dock {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    background: var(--bg-sidebar);
+
+    .stage {
+      display: none;
+    }
+
+    .bar {
+      position: static;
+      opacity: 1;
+      pointer-events: auto;
+      transition: none;
+      background: var(--bg-sidebar);
+    }
+
+    .bar.top {
+      padding: 0.3rem 0.9rem 0;
+      gap: 0.45rem;
+      min-height: 30px;
+
+      .btn {
+        width: 28px;
+        height: 28px;
+      }
+
+      .title {
+        font-size: 0.85rem;
+        text-shadow: none;
+        color: var(--text-primary);
+      }
+    }
+
+    .bar.bottom {
+      padding: 0.1rem 0.9rem 0.4rem;
+      gap: 0.15rem;
+    }
   }
 
   .stage {
