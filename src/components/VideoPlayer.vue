@@ -26,6 +26,8 @@ import Hls from 'hls.js'
 import type JASSUB from 'jassub'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
+  getApiBaseUrl,
+  getAuthHeaders,
   jellyfinSubtitleAssUrl,
   jellyfinSubtitleUrl,
   resolveApiUrl,
@@ -35,6 +37,21 @@ import {
   type PlaybackProgressEvent,
   type SubtitleTrack,
 } from '../api'
+import {
+  hasNativeMpv,
+  listenMpvState,
+  mpvLoad,
+  mpvSeek,
+  mpvSetAudioTrack,
+  mpvSetMuted,
+  mpvSetPaused,
+  mpvSetSpeed,
+  mpvSetSubtitleTrack,
+  mpvSetVolume,
+  mpvStop,
+  type MpvStateSnapshot,
+  type MpvTrackInfo,
+} from '../playback/native-mpv'
 import { Button } from '../ui'
 
 type ActiveMenu = 'episodes' | 'tracks' | 'speed' | 'settings' | null
@@ -132,8 +149,14 @@ const isScrubbing = ref(false)
 const hoverRatio = ref<number | null>(null)
 const activeMenu = ref<ActiveMenu>(null)
 
+const usingNativeMpv = hasNativeMpv()
+const mpvTracks = ref<MpvTrackInfo[]>([])
+const mpvActiveAudioId = ref<number | null>(null)
+
 let hls: Hls | null = null
 let jassub: JASSUB | null = null
+let mpvUnlisten: (() => void) | null = null
+let mpvEndedHandled = false
 let subtitleApplyVersion = 0
 let hideTimer: number | null = null
 let clickTimer: number | null = null
@@ -192,11 +215,43 @@ const showControls = computed(
 
 const effectiveVolume = computed(() => (isMuted.value ? 0 : volume.value))
 
-const textSubtitles = computed<SubtitleTrack[]>(() =>
-  (props.info?.subtitle_tracks ?? []).filter((track) => track.is_text),
-)
+const textSubtitles = computed<SubtitleTrack[]>(() => {
+  if (usingNativeMpv) {
+    return mpvTracks.value
+      .filter((track) => track.kind === 'sub')
+      .map((track) => ({
+        index: track.id,
+        language: track.lang,
+        title: track.title,
+        codec: track.codec,
+        is_default: track.selected,
+        is_forced: false,
+        is_text: true,
+      }))
+  }
+  return (props.info?.subtitle_tracks ?? []).filter((track) => track.is_text)
+})
 
-const audioTracks = computed<AudioTrack[]>(() => props.info?.audio_tracks ?? [])
+const audioTracks = computed<AudioTrack[]>(() => {
+  if (usingNativeMpv) {
+    return mpvTracks.value
+      .filter((track) => track.kind === 'audio')
+      .map((track) => ({
+        index: track.id,
+        language: track.lang,
+        title: track.title,
+        codec: track.codec,
+        channels: null,
+        is_default: track.selected,
+      }))
+  }
+  return props.info?.audio_tracks ?? []
+})
+
+const activeAudioIndex = computed<number | null>(() => {
+  if (usingNativeMpv) return mpvActiveAudioId.value
+  return props.info?.selected_audio_index ?? null
+})
 
 const episodes = computed<EpisodeDescriptor[]>(() => props.info?.episodes ?? [])
 
@@ -348,6 +403,11 @@ async function applySubtitleSelection() {
 
 function selectSubtitle(index: number | null) {
   selectedSubtitleIndex.value = index
+  if (usingNativeMpv) {
+    void mpvSetSubtitleTrack(index)
+    revealControls()
+    return
+  }
   void applySubtitleSelection()
   revealControls()
 }
@@ -362,6 +422,12 @@ function selectEpisode(episodeId: string) {
 }
 
 function selectAudio(index: number) {
+  if (usingNativeMpv) {
+    mpvActiveAudioId.value = index
+    void mpvSetAudioTrack(index)
+    closeMenus()
+    return
+  }
   if (props.info?.selected_audio_index === index) return
   pendingResumeTime = videoRef.value?.currentTime ?? currentTime.value
   emit('selectAudio', index)
@@ -377,16 +443,65 @@ function selectQuality(bitrate: number) {
 
 function setSpeed(rate: number) {
   playbackRate.value = rate
-  if (videoRef.value) {
+  if (usingNativeMpv) {
+    void mpvSetSpeed(rate)
+  } else if (videoRef.value) {
     videoRef.value.playbackRate = rate
   }
   emit('speedChange', rate)
   closeMenus()
 }
 
+function applyMpvSnapshot(snapshot: MpvStateSnapshot) {
+  if (!snapshot.active) return
+  const wasPlaying = isPlaying.value
+  isPlaying.value = !snapshot.paused
+  isBuffering.value = snapshot.buffering
+  if (!isScrubbing.value) {
+    currentTime.value = snapshot.position
+  }
+  if (snapshot.duration > 0) {
+    duration.value = snapshot.duration
+  }
+  mpvTracks.value = snapshot.tracks
+  const selectedAudio = snapshot.tracks.find((track) => track.kind === 'audio' && track.selected)
+  mpvActiveAudioId.value = selectedAudio ? selectedAudio.id : null
+  const selectedSub = snapshot.tracks.find((track) => track.kind === 'sub' && track.selected)
+  selectedSubtitleIndex.value = selectedSub ? selectedSub.id : null
+
+  if (!wasPlaying && isPlaying.value) {
+    emitProgress(hasReportedStart ? 'progress' : 'started', false, snapshot.position)
+    revealControls()
+  } else if (wasPlaying && !isPlaying.value) {
+    emitProgress('progress', true, snapshot.position)
+    clearHideTimer()
+    controlsVisible.value = true
+  } else if (hasReportedStart && Date.now() - lastProgressReportMs >= 10_000) {
+    emitProgress('progress', snapshot.paused, snapshot.position)
+  }
+
+  if (snapshot.eof && !mpvEndedHandled) {
+    mpvEndedHandled = true
+    onEnded()
+  } else if (!snapshot.eof) {
+    mpvEndedHandled = false
+  }
+}
+
 function destroyPlayer() {
   subtitleApplyVersion += 1
   destroyJassub()
+  if (mpvUnlisten) {
+    mpvUnlisten()
+    mpvUnlisten = null
+  }
+  if (usingNativeMpv) {
+    void mpvStop().catch(() => undefined)
+    document.documentElement.classList.remove('mpv-active')
+    mpvTracks.value = []
+    mpvActiveAudioId.value = null
+    mpvEndedHandled = false
+  }
   if (hls) {
     hls.destroy()
     hls = null
@@ -405,6 +520,45 @@ function destroyPlayer() {
 }
 
 async function attachStream(info: PlaybackInfo) {
+  if (usingNativeMpv) {
+    const directUrl = /^https?:\/\//i.test(info.direct_url)
+      ? info.direct_url
+      : `${getApiBaseUrl()}${info.direct_url}`
+    if (directUrl === lastLoadedStreamUrl) return
+
+    playerError.value = null
+    if (activeSessionInfo && activeSessionInfo.jellyfin_id !== info.jellyfin_id) {
+      emitProgress('stopped', true)
+    }
+    const resumeAt = pendingResumeTime ?? info.resume_seconds ?? null
+    pendingResumeTime = null
+    hasReportedStart = false
+    lastProgressReportMs = 0
+    activeSessionInfo = info
+
+    destroyPlayer()
+    lastLoadedStreamUrl = directUrl
+    document.documentElement.classList.add('mpv-active')
+    isBuffering.value = true
+
+    try {
+      mpvUnlisten = await listenMpvState(applyMpvSnapshot)
+      await mpvSetVolume(Math.round(volume.value * 100))
+      await mpvSetMuted(isMuted.value)
+      await mpvSetSpeed(playbackRate.value)
+      await mpvLoad({
+        url: directUrl,
+        headers: getAuthHeaders(),
+        start_seconds: resumeAt,
+      })
+      revealControls()
+    } catch (err) {
+      playerError.value = err instanceof Error ? err.message : 'Failed to start libmpv playback'
+      isBuffering.value = false
+    }
+    return
+  }
+
   const streamUrl = resolveApiUrl(info.hls_url)
   if (streamUrl === lastLoadedStreamUrl) return
 
@@ -482,8 +636,16 @@ async function attachStream(info: PlaybackInfo) {
 }
 
 function togglePlay() {
+  if (props.loading || props.error || playerError.value) return
+  if (usingNativeMpv) {
+    const nextPaused = isPlaying.value
+    isPlaying.value = !nextPaused
+    void mpvSetPaused(nextPaused)
+    revealControls()
+    return
+  }
   const video = videoRef.value
-  if (!video || props.loading || props.error || playerError.value) return
+  if (!video) return
   if (video.paused) {
     void video.play().catch(() => undefined)
   } else {
@@ -493,11 +655,20 @@ function togglePlay() {
 }
 
 function seekTo(seconds: number) {
-  const video = videoRef.value
-  if (!video || effectiveDuration.value <= 0) return
+  if (effectiveDuration.value <= 0) return
   const clamped = Math.min(effectiveDuration.value, Math.max(0, seconds))
-  video.currentTime = clamped
   currentTime.value = clamped
+  if (usingNativeMpv) {
+    void mpvSeek(clamped)
+    if (!isScrubbing.value) {
+      emitProgress('progress', !isPlaying.value, clamped)
+    }
+    revealControls()
+    return
+  }
+  const video = videoRef.value
+  if (!video) return
+  video.currentTime = clamped
   if (!isScrubbing.value) {
     emitProgress('progress', video.paused, clamped)
   }
@@ -509,8 +680,6 @@ function skip(deltaSeconds: number) {
 }
 
 function toggleMute() {
-  const video = videoRef.value
-  if (!video) return
   if (isMuted.value || volume.value === 0) {
     isMuted.value = false
     if (volume.value === 0) {
@@ -519,20 +688,27 @@ function toggleMute() {
   } else {
     isMuted.value = true
   }
-  video.muted = isMuted.value
-  video.volume = volume.value
+  if (usingNativeMpv) {
+    void mpvSetMuted(isMuted.value)
+    void mpvSetVolume(Math.round(volume.value * 100))
+  } else if (videoRef.value) {
+    videoRef.value.muted = isMuted.value
+    videoRef.value.volume = volume.value
+  }
   emit('volumeChange', volume.value, isMuted.value)
   revealControls()
 }
 
 function setVolume(next: number) {
-  const video = videoRef.value
   const clamped = Math.min(1, Math.max(0, next))
   volume.value = clamped
   isMuted.value = clamped === 0
-  if (video) {
-    video.volume = clamped
-    video.muted = isMuted.value
+  if (usingNativeMpv) {
+    void mpvSetVolume(Math.round(clamped * 100))
+    void mpvSetMuted(isMuted.value)
+  } else if (videoRef.value) {
+    videoRef.value.volume = clamped
+    videoRef.value.muted = isMuted.value
   }
   emit('volumeChange', clamped, isMuted.value)
   revealControls()
@@ -788,7 +964,7 @@ onUnmounted(() => {
 <template>
   <section
     ref="playerRef"
-    :class="['player-page', { 'hide-cursor': !showControls }]"
+    :class="['player-page', { 'hide-cursor': !showControls, 'native-mpv': usingNativeMpv }]"
     :aria-label="`Playing ${title}`"
     @mousemove="revealControls"
     @mouseleave="isPlaying && activeMenu === null && (controlsVisible = false)"
@@ -799,6 +975,7 @@ onUnmounted(() => {
       @dblclick="onStageDoubleClick"
     >
       <video
+        v-if="!usingNativeMpv"
         v-show="!loading && !error && !playerError"
         ref="videoRef"
         class="video"
@@ -1005,12 +1182,12 @@ onUnmounted(() => {
                     v-for="track in audioTracks"
                     :key="track.index"
                     type="button"
-                    :class="['popover-item', { active: info.selected_audio_index === track.index }]"
+                    :class="['popover-item', { active: activeAudioIndex === track.index }]"
                     @click="selectAudio(track.index)"
                   >
                     <span class="label">{{ formatTrackLabel(track) }}</span>
                     <CircleCheck
-                      v-if="info.selected_audio_index === track.index"
+                      v-if="activeAudioIndex === track.index"
                       :size="18"
                       class="selected-icon"
                     />
@@ -1185,6 +1362,10 @@ onUnmounted(() => {
 
   &.hide-cursor {
     cursor: none;
+  }
+
+  &.native-mpv {
+    background: transparent;
   }
 
   .stage {

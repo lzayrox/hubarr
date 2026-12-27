@@ -102,6 +102,12 @@ export function setApiBaseUrl(url: string): void {
   }
 }
 
+/** Returns HTTP Authorization headers formatted for native players such as `libmpv`. */
+export function getAuthHeaders(): string[] {
+  const token = getApiBaseUrl() ? getSessionToken() : null
+  return token ? [`Authorization: Bearer ${token}`] : []
+}
+
 function getAuthorizationHeader(): Record<string, string> {
   const token = getApiBaseUrl() ? getSessionToken() : null
   return token ? { Authorization: `Bearer ${token}` } : {}

@@ -3,6 +3,7 @@ export {
   ApiError,
   formatApiError,
   getApiBaseUrl,
+  getAuthHeaders,
   getDeviceId,
   jellyfinImageUrl,
   jellyfinSubtitleAssUrl,
