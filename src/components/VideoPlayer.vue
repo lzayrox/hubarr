@@ -39,6 +39,7 @@ import {
 } from '../api'
 import {
   hasNativeMpv,
+  listenMpvActivity,
   listenMpvState,
   mpvLoad,
   mpvSeek,
@@ -158,6 +159,7 @@ const mpvActiveAudioId = ref<number | null>(null)
 let hls: Hls | null = null
 let jassub: JASSUB | null = null
 let mpvUnlisten: (() => void) | null = null
+let mpvActivityUnlisten: (() => void) | null = null
 let mpvEndedHandled = false
 let subtitleApplyVersion = 0
 let hideTimer: number | null = null
@@ -498,6 +500,10 @@ function destroyPlayer() {
     mpvUnlisten()
     mpvUnlisten = null
   }
+  if (mpvActivityUnlisten) {
+    mpvActivityUnlisten()
+    mpvActivityUnlisten = null
+  }
   if (usingNativeMpv) {
     void mpvStop().catch(() => undefined)
     mpvTracks.value = []
@@ -544,6 +550,7 @@ async function attachStream(info: PlaybackInfo) {
 
     try {
       mpvUnlisten = await listenMpvState(applyMpvSnapshot)
+      mpvActivityUnlisten = await listenMpvActivity(() => revealControls())
       await mpvSetVolume(Math.round(volume.value * 100))
       await mpvSetMuted(isMuted.value)
       await mpvSetSpeed(playbackRate.value)
@@ -946,10 +953,19 @@ watch(
   { immediate: true },
 )
 
-watch(activeMenu, (menu) => {
-  if (!usingNativeMpv) return
-  void mpvSetControlsHeight(menu ? 380 : 96).catch(() => undefined)
-})
+watch(
+  [showControls, activeMenu],
+  ([visible, menu]) => {
+    if (!usingNativeMpv) return
+    if (menu !== null) {
+      void mpvSetControlsHeight(380).catch(() => undefined)
+    } else if (visible) {
+      void mpvSetControlsHeight(96).catch(() => undefined)
+    } else {
+      void mpvSetControlsHeight(0).catch(() => undefined)
+    }
+  },
+)
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)

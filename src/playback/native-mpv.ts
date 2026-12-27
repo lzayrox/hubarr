@@ -117,3 +117,11 @@ export async function listenMpvState(
     handler(event.payload)
   })
 }
+
+export async function listenMpvActivity(handler: () => void): Promise<() => void> {
+  const tauri = getTauriGlobal()
+  if (!tauri) return () => undefined
+  return tauri.event.listen('mpv://activity', () => {
+    handler()
+  })
+}
