@@ -19,6 +19,7 @@ export interface MpvStateSnapshot {
   volume: number
   muted: boolean
   speed: number
+  fullscreen: boolean
   tracks: MpvTrackInfo[]
 }
 
@@ -97,6 +98,10 @@ export function mpvSetSubtitleTrack(id: number | null): Promise<void> {
 
 export function mpvSetControlsHeight(height: number): Promise<void> {
   return invokeMpv('mpv_set_controls_height', { height })
+}
+
+export function mpvToggleFullscreen(): Promise<void> {
+  return invokeMpv('mpv_toggle_fullscreen')
 }
 
 export function mpvStop(): Promise<void> {

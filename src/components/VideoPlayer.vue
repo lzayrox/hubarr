@@ -50,6 +50,7 @@ import {
   mpvSetSubtitleTrack,
   mpvSetVolume,
   mpvStop,
+  mpvToggleFullscreen,
   type MpvStateSnapshot,
   type MpvTrackInfo,
 } from '../playback/native-mpv'
@@ -465,6 +466,7 @@ function applyMpvSnapshot(snapshot: MpvStateSnapshot) {
     duration.value = snapshot.duration
   }
   mpvTracks.value = snapshot.tracks
+  isFullscreen.value = snapshot.fullscreen
   const selectedAudio = snapshot.tracks.find((track) => track.kind === 'audio' && track.selected)
   mpvActiveAudioId.value = selectedAudio ? selectedAudio.id : null
   const selectedSub = snapshot.tracks.find((track) => track.kind === 'sub' && track.selected)
@@ -719,6 +721,11 @@ function onVolumeInput(event: Event) {
 }
 
 async function toggleFullscreen() {
+  if (usingNativeMpv) {
+    await mpvToggleFullscreen().catch(() => undefined)
+    revealControls()
+    return
+  }
   const container = playerRef.value
   if (!container) return
   if (document.fullscreenElement) {
