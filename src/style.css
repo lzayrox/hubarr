@@ -310,6 +310,155 @@ body {
 html.mpv-overlay,
 html.mpv-overlay body,
 html.mpv-overlay #app,
-html.mpv-overlay .app-shell {
+html.mpv-overlay .app-shell,
+html.avplay-overlay,
+html.avplay-overlay body,
+html.avplay-overlay #app,
+html.avplay-overlay .app-shell {
   background: transparent !important;
+}
+
+html[data-input-mode='remote'] :focus,
+html[data-input-mode='remote'] [data-tv-focused='true'] {
+  outline: 3px solid var(--accent-11);
+  outline-offset: 2px;
+}
+
+html[data-input-mode='remote'] input:focus,
+html[data-input-mode='remote'] input[data-tv-focused='true'] {
+  outline: none;
+}
+
+html[data-input-mode='remote'] .input-wrap:focus-within,
+html[data-input-mode='remote'] .input-wrap[data-tv-focused='true'] {
+  outline: none;
+  box-shadow: var(--shadow-inset), 0 0 0 3px var(--accent-11);
+}
+
+html[data-input-mode='remote'] *,
+html[data-input-mode='remote'] *::before,
+html[data-input-mode='remote'] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-input-mode='remote'] .skeleton::after {
+  animation: none !important;
+}
+
+html[data-input-mode='remote'] .media-card {
+  flex-shrink: 0;
+}
+
+html[data-input-mode='remote'] .media-card .poster-wrap {
+  transition: transform 0.15s ease-out !important;
+}
+
+html[data-input-mode='remote'] .media-card:focus-within {
+  z-index: 10;
+}
+
+html[data-input-mode='remote'] .media-card:hover .poster-wrap,
+html[data-input-mode='remote'] .media-card:focus-within .poster-wrap {
+  transform: scale(1.055) !important;
+}
+
+html[data-input-mode='remote'] .media-card:hover .overlay,
+html[data-input-mode='remote'] .media-card:focus-within .overlay {
+  opacity: 1 !important;
+  transform: translateY(0) !important;
+}
+
+html[data-input-mode='remote'] .media-card .poster {
+  transition: none !important;
+  box-shadow: none !important;
+}
+
+html[data-input-mode='remote'] .media-card .poster:focus {
+  outline: none !important;
+  box-shadow: 0 0 0 3px var(--accent-11) !important;
+}
+
+html[data-input-mode='remote'] .media-card .overlay {
+  transition: none !important;
+}
+
+html[data-input-mode='remote'] .media-card .badge-slot {
+  position: relative !important;
+  z-index: 3 !important;
+  flex-shrink: 0 !important;
+  margin-bottom: 0 !important;
+  line-height: normal !important;
+}
+
+html[data-input-mode='remote'] .media-card .badge.tab {
+  position: relative;
+  z-index: 3;
+}
+
+html[data-input-mode='remote'] .modal-backdrop {
+  background: rgba(8, 8, 12, 0.84) !important;
+}
+
+html[data-input-mode='remote'] .player-page .center-play {
+  background: rgba(16, 16, 20, 0.78) !important;
+}
+
+html[data-input-mode='remote'] .player-page .popover {
+  background: rgba(18, 18, 24, 0.94) !important;
+}
+
+html[data-input-mode='remote'] .media-card .status-pill.is-muted {
+  background: rgba(24, 24, 30, 0.92) !important;
+}
+
+html[data-input-mode='remote'] .hero-carousel .bg-img,
+html[data-input-mode='remote'] .brand-hero .bg {
+  filter: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+html[data-input-mode='remote'] .hero-carousel .scrim-bottom {
+  background: linear-gradient(
+    to top,
+    rgba(17, 17, 17, 1) 0%,
+    rgba(17, 17, 17, 0.92) 22%,
+    rgba(17, 17, 17, 0.52) 44%,
+    rgba(17, 17, 17, 0) 70%
+  ) !important;
+}
+
+html.light[data-input-mode='remote'] .hero-carousel .scrim-bottom {
+  background: linear-gradient(
+    to top,
+    rgba(234, 234, 234, 1) 0%,
+    rgba(234, 234, 234, 0.92) 22%,
+    rgba(234, 234, 234, 0.52) 44%,
+    rgba(234, 234, 234, 0) 70%
+  ) !important;
+}
+
+html[data-input-mode='remote'] .hero-carousel .scrim-left {
+  background: linear-gradient(
+    to right,
+    rgba(17, 17, 17, 0.92) 4%,
+    rgba(17, 17, 17, 0.72) 28%,
+    rgba(17, 17, 17, 0.34) 54%,
+    rgba(17, 17, 17, 0) 78%
+  ) !important;
+}
+
+html.light[data-input-mode='remote'] .hero-carousel .scrim-left {
+  background: linear-gradient(
+    to right,
+    rgba(234, 234, 234, 0.94) 4%,
+    rgba(234, 234, 234, 0.74) 28%,
+    rgba(234, 234, 234, 0.36) 54%,
+    rgba(234, 234, 234, 0) 78%
+  ) !important;
+}
+
+html[data-input-mode='remote'] .media-row .chevron {
+  filter: none !important;
 }

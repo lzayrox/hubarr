@@ -3,7 +3,7 @@ import { Eye, EyeOff, Lock, User } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getApiBaseUrl } from '../api'
-import { platform } from '../platform'
+import { platform } from '../providers/platform'
 import { appState } from '../state'
 import { Button, Input } from '../ui'
 
@@ -42,6 +42,10 @@ function handleChangeServer() {
         <Input
           v-model="username"
           type="text"
+          inputmode="text"
+          autocapitalize="none"
+          autocorrect="off"
+          :spellcheck="false"
           autocomplete="username"
           placeholder="Enter username"
           aria-label="Username"
@@ -108,6 +112,7 @@ function handleChangeServer() {
 
 <style scoped>
 .login-page {
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   align-items: center;
@@ -185,7 +190,11 @@ function handleChangeServer() {
       border-radius: 8px;
       font-size: 0.82rem;
       color: var(--status-danger);
-      background: color-mix(in srgb, var(--status-danger) 12%, transparent);
+      background: rgba(248, 113, 113, 0.12);
+
+      @supports (color: color-mix(in srgb, red, blue)) {
+        background: color-mix(in srgb, var(--status-danger) 12%, transparent);
+      }
     }
 
     .submit {

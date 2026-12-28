@@ -7,7 +7,7 @@ import {
   setSessionToken,
   type AuthenticatedUser,
 } from '../api'
-import { platform } from '../platform'
+import { platform } from '../providers/platform'
 
 export class AuthState {
   user: AuthenticatedUser | null = null
@@ -33,7 +33,7 @@ export class AuthState {
 
     this.inflightCheck = (async () => {
       try {
-        const status = await api.setupStatus()
+        const status = await api.setup.status()
         this.setupRequired = status.setup_required
         this.defaultJellyfinUrl = status.default_jellyfin_url || this.defaultJellyfinUrl
         if (this.setupRequired) {
@@ -46,7 +46,7 @@ export class AuthState {
       }
 
       try {
-        const res = await api.me()
+        const res = await api.auth.me()
         this.user = res.user
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -68,7 +68,7 @@ export class AuthState {
     this.loading = true
     this.error = null
     try {
-      const res = await api.setupJellyfin({ base_url: baseUrl, api_key: apiKey })
+      const res = await api.setup.configureMediaServer({ base_url: baseUrl, api_key: apiKey })
       this.setupRequired = false
       this.checked = true
       return { ok: res.ok, serverName: res.server_name }
@@ -84,7 +84,7 @@ export class AuthState {
     this.loading = true
     this.error = null
     try {
-      const res = await api.login({
+      const res = await api.auth.login({
         username,
         password,
         device_id: getDeviceId(),
@@ -106,7 +106,7 @@ export class AuthState {
 
   async logout(): Promise<void> {
     try {
-      await api.logout()
+      await api.auth.logout()
     } catch {
       void 0
     } finally {

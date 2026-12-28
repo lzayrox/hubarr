@@ -41,8 +41,12 @@ withDefaults(
   }
 
   &.movie {
-    background: color-mix(in srgb, var(--status-info) 88%, #000);
+    background: #2563eb;
     color: #ffffff;
+
+    @supports (color: color-mix(in srgb, red, blue)) {
+      background: color-mix(in srgb, var(--status-info) 88%, #000);
+    }
   }
 
   &.series {
@@ -51,23 +55,39 @@ withDefaults(
   }
 
   &.ok {
-    background: color-mix(in srgb, var(--status-ok) 18%, transparent);
+    background: rgba(52, 211, 153, 0.18);
     color: var(--status-ok);
+
+    @supports (color: color-mix(in srgb, red, blue)) {
+      background: color-mix(in srgb, var(--status-ok) 18%, transparent);
+    }
   }
 
   &.info {
-    background: color-mix(in srgb, var(--status-info) 18%, transparent);
+    background: rgba(96, 165, 250, 0.18);
     color: var(--status-info);
+
+    @supports (color: color-mix(in srgb, red, blue)) {
+      background: color-mix(in srgb, var(--status-info) 18%, transparent);
+    }
   }
 
   &.warn {
-    background: color-mix(in srgb, var(--status-warn) 18%, transparent);
+    background: rgba(251, 191, 36, 0.18);
     color: var(--status-warn);
+
+    @supports (color: color-mix(in srgb, red, blue)) {
+      background: color-mix(in srgb, var(--status-warn) 18%, transparent);
+    }
   }
 
   &.danger {
-    background: color-mix(in srgb, var(--status-danger) 18%, transparent);
+    background: rgba(248, 113, 113, 0.18);
     color: var(--status-danger);
+
+    @supports (color: color-mix(in srgb, red, blue)) {
+      background: color-mix(in srgb, var(--status-danger) 18%, transparent);
+    }
   }
 
   &.neutral {

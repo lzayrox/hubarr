@@ -1,5 +1,5 @@
 import { api, formatApiError, type PlaybackInfo } from '../api'
-import type { PlaybackTarget } from '../playback/provider'
+import type { PlaybackTarget } from '../providers/playback/provider'
 
 const PREFS_KEY = 'hubarr.playerPrefs'
 
@@ -99,7 +99,7 @@ export class PlaybackState {
     const version = ++this.openVersion
     const previousSessionId = this.info?.play_session_id
     if (previousSessionId && !preserveCurrentInfo) {
-      void api.stopPlaybackSession(previousSessionId)
+      void api.playback.stopSession(previousSessionId)
     }
 
     this.target = target
@@ -110,17 +110,17 @@ export class PlaybackState {
     this.error = null
 
     try {
-      const info = await api.getPlaybackInfo(target.jellyfinId, {
+      const info = await api.playback.info(target.jellyfinId, {
         episodeId: target.episodeId,
         audioStreamIndex: target.audioStreamIndex,
         maxBitrate: target.maxBitrate,
       })
       if (version !== this.openVersion) {
-        void api.stopPlaybackSession(info.play_session_id)
+        void api.playback.stopSession(info.play_session_id)
         return
       }
       if (previousSessionId && preserveCurrentInfo) {
-        void api.stopPlaybackSession(previousSessionId)
+        void api.playback.stopSession(previousSessionId)
       }
       this.info = info
     } catch (err) {
@@ -142,7 +142,7 @@ export class PlaybackState {
     this.loading = false
     this.error = null
     if (sessionId) {
-      void api.stopPlaybackSession(sessionId)
+      void api.playback.stopSession(sessionId)
     }
   }
 }

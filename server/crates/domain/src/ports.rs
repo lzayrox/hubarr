@@ -123,6 +123,25 @@ pub trait ProviderConfigRepository: Send + Sync {
     async fn delete_provider_config(&self, provider: ProviderKind) -> Result<(), DomainError>;
 }
 
+/// Serialized cache entry persisted by a `CatalogCache` adapter.
+#[derive(Debug, Clone)]
+pub struct CachedEntry {
+    pub payload_json: String,
+    pub updated_at_epoch: i64,
+}
+
+/// Persistence port for stale-while-revalidate caching of external discovery payloads.
+#[async_trait]
+pub trait CatalogCache: Send + Sync {
+    async fn get(&self, key: &str) -> Result<Option<CachedEntry>, DomainError>;
+    async fn set(
+        &self,
+        key: &str,
+        payload_json: &str,
+        updated_at_epoch: i64,
+    ) -> Result<(), DomainError>;
+}
+
 /// Administrative user management port backed by the active identity provider.
 #[async_trait]
 pub trait UserAdminProvider: Send + Sync {

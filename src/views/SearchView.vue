@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { MediaType, UnifiedMediaItem } from '../api'
 import { MediaCard, MediaDetailModal } from '../components'
-import { playbackProvider } from '../playback'
+import { playbackProvider } from '../providers/playback'
 import { appState } from '../state'
 import { Skeleton } from '../ui'
 

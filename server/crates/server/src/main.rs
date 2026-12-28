@@ -36,11 +36,13 @@ use infrastructure::config::AppConfig;
 use domain::{
     media::{CreateRequest, DiscoverFeed, DiscoverFilter, MediaType},
     ports::{
-        MediaIndexRepository, ProviderConfigRepository, SessionRepository, StorageVerifier,
+        CatalogCache, MediaIndexRepository, ProviderConfigRepository, SessionRepository,
+        StorageVerifier,
     },
 };
 use infrastructure::{
     http::{build_client, build_stream_client},
+    sqlite_cache_repo::SqliteCatalogCache,
     sqlite_provider_repo::SqliteProviderConfigRepository,
     sqlite_repo::SqliteMediaIndexRepository,
     sqlite_session_repo::SqliteSessionRepository,
@@ -67,6 +69,7 @@ struct AppState {
     provider_config_repo: Arc<dyn ProviderConfigRepository>,
     session_repo: Arc<dyn SessionRepository>,
     index_repo: Arc<dyn MediaIndexRepository>,
+    catalog_cache: Arc<dyn CatalogCache>,
     storage: Arc<dyn StorageVerifier>,
 }
 
@@ -139,6 +142,7 @@ impl AppState {
             discovery: set.discovery.as_ref(),
             requests: set.requests.as_ref(),
             index_repo: self.index_repo.as_ref(),
+            cache: self.catalog_cache.as_ref(),
             radarr: set.radarr_client.as_ref(),
             sonarr: set.sonarr_client.as_ref(),
         }
@@ -193,6 +197,7 @@ async fn main() {
 
     let index_repo: Arc<dyn MediaIndexRepository> =
         Arc::new(SqliteMediaIndexRepository::new(pool.clone()));
+    let catalog_cache: Arc<dyn CatalogCache> = Arc::new(SqliteCatalogCache::new(pool.clone()));
     let session_repo: Arc<dyn SessionRepository> =
         Arc::new(SqliteSessionRepository::new(pool.clone()));
     let provider_config_repo: Arc<dyn ProviderConfigRepository> =
@@ -225,6 +230,7 @@ async fn main() {
         provider_config_repo,
         session_repo,
         index_repo,
+        catalog_cache,
         storage,
     };
 

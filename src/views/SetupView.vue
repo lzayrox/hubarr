@@ -3,7 +3,7 @@ import { ArrowRight, Eye, EyeOff, KeyRound, Server } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { formatApiError, getApiBaseUrl, setApiBaseUrl } from '../api'
-import { platform } from '../platform'
+import { platform } from '../providers/platform'
 import { appState } from '../state'
 import { Button, Input } from '../ui'
 
@@ -55,10 +55,12 @@ async function handleServerSubmit() {
 
   checkingServer.value = true
   serverError.value = null
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 8000)
   try {
     const response = await fetch(`${normalized}/health`, {
       method: 'GET',
-      signal: AbortSignal.timeout(8000),
+      signal: controller.signal,
     })
     if (!response.ok) {
       throw new Error(`Server responded with HTTP ${response.status}`)
@@ -75,6 +77,7 @@ async function handleServerSubmit() {
   } catch (err) {
     serverError.value = `Could not reach server: ${formatApiError(err)}`
   } finally {
+    window.clearTimeout(timeoutId)
     checkingServer.value = false
   }
 }
@@ -120,7 +123,11 @@ function handleCancelServerChange() {
           <span class="label">Server URL</span>
           <Input
             v-model="serverUrl"
-            type="text"
+            type="url"
+            inputmode="url"
+            autocapitalize="none"
+            autocorrect="off"
+            :spellcheck="false"
             autocomplete="url"
             placeholder="https://hubarr.example.com"
             aria-label="Server URL"
@@ -144,7 +151,11 @@ function handleCancelServerChange() {
           <span class="label">Jellyfin URL</span>
           <Input
             v-model="baseUrl"
-            type="text"
+            type="url"
+            inputmode="url"
+            autocapitalize="none"
+            autocorrect="off"
+            :spellcheck="false"
             autocomplete="url"
             placeholder="http://jellyfin:8096"
             aria-label="Jellyfin URL"
@@ -225,6 +236,7 @@ function handleCancelServerChange() {
 
 <style scoped>
 .setup-page {
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   align-items: center;
@@ -315,7 +327,11 @@ function handleCancelServerChange() {
       border-radius: 8px;
       font-size: 0.82rem;
       color: var(--status-danger);
-      background: color-mix(in srgb, var(--status-danger) 12%, transparent);
+      background: rgba(248, 113, 113, 0.12);
+
+      @supports (color: color-mix(in srgb, red, blue)) {
+        background: color-mix(in srgb, var(--status-danger) 12%, transparent);
+      }
     }
 
     .submit {

@@ -19,7 +19,7 @@ export class LibraryState {
     if (!silent) this.loading = true
     this.error = null
     try {
-      this.items = await api.getLibrary()
+      this.items = await api.catalog.library()
     } catch (err) {
       this.error = formatApiError(err)
     } finally {

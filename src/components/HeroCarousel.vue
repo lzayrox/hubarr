@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Info, Star } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { UnifiedMediaItem } from '../api'
 import { Badge, Button } from '../ui'
-import MediaButton from './MediaButton.vue'
+import MediaButton from './media/MediaButton.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -220,6 +220,7 @@ onUnmounted(clearTimer)
   .slides-bg {
     position: absolute;
     inset: 0;
+    z-index: 0;
   }
 
   .bg-img {
@@ -243,27 +244,39 @@ onUnmounted(clearTimer)
   .scrim-left {
     position: absolute;
     inset: 0;
+    z-index: 1;
     pointer-events: none;
     background: linear-gradient(
       to right,
       rgba(12, 12, 16, 0.9) 4%,
       rgba(12, 12, 16, 0.72) 28%,
       rgba(12, 12, 16, 0.34) 54%,
-      transparent 78%
+      rgba(12, 12, 16, 0) 78%
     );
   }
 
   .scrim-bottom {
     position: absolute;
     inset: 0;
+    z-index: 1;
     pointer-events: none;
     background: linear-gradient(
       to top,
       var(--bg-app) 0%,
-      color-mix(in srgb, var(--bg-app) 90%, transparent) 16%,
+      rgba(17, 17, 17, 0.9) 16%,
       rgba(12, 12, 16, 0.55) 36%,
-      transparent 62%
+      rgba(12, 12, 16, 0) 62%
     );
+
+    @supports (color: color-mix(in srgb, red, blue)) {
+      background: linear-gradient(
+        to top,
+        var(--bg-app) 0%,
+        color-mix(in srgb, var(--bg-app) 90%, transparent) 16%,
+        rgba(12, 12, 16, 0.55) 36%,
+        transparent 62%
+      );
+    }
   }
 
   .inner {

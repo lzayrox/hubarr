@@ -37,8 +37,8 @@ export class SyncState {
     this.error = null
     try {
       const [events, unmatched] = await Promise.all([
-        api.listEvents(limit),
-        api.listUnmatched(),
+        api.sync.events(limit),
+        api.sync.unmatched(),
       ])
       this.events = events
       this.unmatched = unmatched
@@ -53,7 +53,7 @@ export class SyncState {
     this.runningJellyfinSync = true
     this.error = null
     try {
-      const report = await api.syncJellyfin()
+      const report = await api.sync.mediaServer()
       this.lastJellyfinSync = report
       return report
     } catch (err) {
@@ -68,7 +68,7 @@ export class SyncState {
     this.runningReconcile = true
     this.error = null
     try {
-      const report = await api.reconcile()
+      const report = await api.sync.reconcile()
       this.lastReconcile = report
       return report
     } catch (err) {

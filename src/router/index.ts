@@ -1,20 +1,20 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
 import { getApiBaseUrl } from '../api'
-import { platform } from '../platform'
+import { platform } from '../providers/platform'
 import { appState } from '../state'
 
-const BrandView = () => import('../views/BrandView.vue')
-const CatalogView = () => import('../views/CatalogView.vue')
-const DashboardView = () => import('../views/DashboardView.vue')
-const DiscoverView = () => import('../views/DiscoverView.vue')
-const LibraryView = () => import('../views/LibraryView.vue')
+const BrandView = () => import('../views/brand/BrandView.vue')
+const CatalogView = () => import('../views/catalog/CatalogView.vue')
+const DashboardView = () => import('../views/dashboard/DashboardView.vue')
+const DiscoverView = () => import('../views/discover/DiscoverView.vue')
+const LibraryView = () => import('../views/library/LibraryView.vue')
 const LoginView = () => import('../views/LoginView.vue')
 const SearchView = () => import('../views/SearchView.vue')
 const SetupView = () => import('../views/SetupView.vue')
 const WatchView = () => import('../views/WatchView.vue')
 
 export const router = createRouter({
-  history: createWebHistory(),
+  history: platform.target === 'tizen' ? createWebHashHistory() : createWebHistory(),
   routes: [
     {
       path: '/setup',

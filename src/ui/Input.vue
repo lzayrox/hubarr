@@ -5,7 +5,11 @@ withDefaults(
   defineProps<{
     modelValue: string
     placeholder?: string
-    type?: 'text' | 'search' | 'password' | 'url'
+    type?: 'text' | 'search' | 'password' | 'url' | 'email'
+    inputmode?: 'text' | 'search' | 'url' | 'email' | 'numeric' | 'decimal' | 'tel' | 'none'
+    autocapitalize?: 'none' | 'off' | 'sentences' | 'words' | 'characters' | 'on'
+    autocorrect?: 'on' | 'off'
+    spellcheck?: boolean
     ariaLabel?: string
     autocomplete?: string
     disabled?: boolean
@@ -14,6 +18,10 @@ withDefaults(
   {
     placeholder: '',
     type: 'text',
+    inputmode: undefined,
+    autocapitalize: undefined,
+    autocorrect: undefined,
+    spellcheck: undefined,
     ariaLabel: undefined,
     autocomplete: undefined,
     disabled: false,
@@ -47,6 +55,10 @@ defineExpose({ focus })
       ref="inputRef"
       class="field"
       :type="type"
+      :inputmode="inputmode"
+      :autocapitalize="autocapitalize"
+      :autocorrect="autocorrect"
+      :spellcheck="spellcheck"
       :value="modelValue"
       :placeholder="placeholder"
       :aria-label="ariaLabel ?? placeholder"

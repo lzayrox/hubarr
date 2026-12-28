@@ -1,19 +1,30 @@
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    future::Future,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use domain::{
     errors::DomainError,
     media::{
-        AvailabilityState, CatalogItem, DiscoverFeed, IndexedMediaItem, MediaKey, MediaRequest,
-        MediaType, QueueItem, RequestStatus, UnifiedMediaDetails, UnifiedMediaItem,
+        AvailabilityState, CatalogItem, DiscoverFeed, IndexedMediaItem, MediaDetails, MediaKey,
+        MediaRequest, MediaType, QueueItem, RequestStatus, UnifiedMediaDetails, UnifiedMediaItem,
     },
-    ports::{ArrProvider, DiscoveryProvider, MediaIndexRepository, RequestProvider},
+    ports::{ArrProvider, CatalogCache, DiscoveryProvider, MediaIndexRepository, RequestProvider},
 };
+use serde::{Serialize, de::DeserializeOwned};
+
+const DISCOVERY_FRESH_TTL_SECS: i64 = 30 * 60;
+const DISCOVERY_STALE_TTL_SECS: i64 = 7 * 24 * 60 * 60;
+const ENRICH_TIMEOUT: Duration = Duration::from_secs(3);
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(6);
 
 /// Borrowed provider references used to assemble the unified catalog.
 pub struct CatalogDeps<'a> {
     pub discovery: &'a dyn DiscoveryProvider,
     pub requests: &'a dyn RequestProvider,
     pub index_repo: &'a dyn MediaIndexRepository,
+    pub cache: &'a dyn CatalogCache,
     pub radarr: &'a dyn ArrProvider,
     pub sonarr: &'a dyn ArrProvider,
 }
@@ -23,7 +34,12 @@ pub async fn get_unified_trending(
     deps: &CatalogDeps<'_>,
     page: u32,
 ) -> Result<Vec<UnifiedMediaItem>, DomainError> {
-    let items = deps.discovery.trending(page.max(1)).await?;
+    let page = page.max(1);
+    let cache_key = format!("trending:p{page}");
+    let items: Vec<CatalogItem> = fetch_with_cache(deps.cache, &cache_key, || {
+        deps.discovery.trending(page)
+    })
+    .await?;
     enrich_catalog_items(deps, items).await
 }
 
@@ -33,7 +49,12 @@ pub async fn get_unified_discover(
     feed: DiscoverFeed,
     page: u32,
 ) -> Result<Vec<UnifiedMediaItem>, DomainError> {
-    let items = deps.discovery.discover(feed, page.max(1)).await?;
+    let page = page.max(1);
+    let cache_key = feed_cache_key(&feed, page);
+    let items: Vec<CatalogItem> = fetch_with_cache(deps.cache, &cache_key, || {
+        deps.discovery.discover(feed.clone(), page)
+    })
+    .await?;
     enrich_catalog_items(deps, items).await
 }
 
@@ -44,10 +65,12 @@ pub async fn get_unified_recommendations(
     tmdb_id: i64,
     page: u32,
 ) -> Result<Vec<UnifiedMediaItem>, DomainError> {
-    let items = deps
-        .discovery
-        .recommendations(media_type, tmdb_id, page.max(1))
-        .await?;
+    let page = page.max(1);
+    let cache_key = format!("rec:{}:{tmdb_id}:p{page}", media_type.as_str());
+    let items: Vec<CatalogItem> = fetch_with_cache(deps.cache, &cache_key, || {
+        deps.discovery.recommendations(media_type, tmdb_id, page)
+    })
+    .await?;
     enrich_catalog_items(deps, items).await
 }
 
@@ -83,8 +106,10 @@ pub async fn list_enriched_library(
         return Ok(Vec::new());
     }
 
-    let queue_map = fetch_queue_map(deps.radarr, deps.sonarr).await;
-    let request_map = fetch_request_map(deps.requests).await;
+    let (queue_map, request_map) = tokio::join!(
+        fetch_queue_map(deps.radarr, deps.sonarr),
+        fetch_request_map(deps.requests)
+    );
 
     Ok(items
         .into_iter()
@@ -118,24 +143,22 @@ pub async fn get_unified_details(
     media_type: MediaType,
     tmdb_id: i64,
 ) -> Result<UnifiedMediaDetails, DomainError> {
-    let details = deps.discovery.details(media_type, tmdb_id).await?;
+    let cache_key = format!("details:{}:{tmdb_id}", media_type.as_str());
+    let details: MediaDetails = fetch_with_cache(deps.cache, &cache_key, || {
+        deps.discovery.details(media_type, tmdb_id)
+    })
+    .await?;
     let key = MediaKey {
         tmdb_id,
         media_type,
     };
 
     let indexed = deps.index_repo.list_by_keys(&[key]).await?.into_iter().next();
-    let queue_map = fetch_queue_map(deps.radarr, deps.sonarr).await;
+    let (queue_map, live_request) = tokio::join!(
+        fetch_queue_map(deps.radarr, deps.sonarr),
+        fetch_request_status(deps.requests, media_type, tmdb_id)
+    );
     let queue = queue_map.get(&key).cloned();
-
-    let live_request = match deps.requests.request_status(media_type, tmdb_id).await {
-        Ok(status) => status,
-        Err(DomainError::NotConfigured(_)) => None,
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to fetch request status for details");
-            None
-        }
-    };
 
     let (availability, jellyfin_id, jellyfin_quality, arr_id, request_status) = match indexed {
         Some(row) => {
@@ -205,8 +228,10 @@ async fn enrich_catalog_items(
         })
         .collect();
 
-    let queue_map = fetch_queue_map(deps.radarr, deps.sonarr).await;
-    let request_map = fetch_request_map(deps.requests).await;
+    let (queue_map, request_map) = tokio::join!(
+        fetch_queue_map(deps.radarr, deps.sonarr),
+        fetch_request_map(deps.requests)
+    );
 
     Ok(items
         .into_iter()
@@ -255,45 +280,157 @@ async fn enrich_catalog_items(
         .collect())
 }
 
+fn now_epoch_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn feed_cache_key(feed: &DiscoverFeed, page: u32) -> String {
+    match feed {
+        DiscoverFeed::PopularMovies => format!("discover:popular_movies:p{page}"),
+        DiscoverFeed::UpcomingMovies => format!("discover:upcoming_movies:p{page}"),
+        DiscoverFeed::PopularSeries => format!("discover:popular_series:p{page}"),
+        DiscoverFeed::UpcomingSeries => format!("discover:upcoming_series:p{page}"),
+        DiscoverFeed::AnimeMovies => format!("discover:anime_movies:p{page}"),
+        DiscoverFeed::AnimeSeries => format!("discover:anime_series:p{page}"),
+        DiscoverFeed::Studio(id) => format!("discover:studio:{id}:p{page}"),
+        DiscoverFeed::Network(id) => format!("discover:network:{id}:p{page}"),
+        DiscoverFeed::Custom(f) => format!(
+            "discover:custom:{}:g={}:l={}:s={}:st={}:n={}:p{page}",
+            f.media_type.as_str(),
+            f.genre.as_deref().unwrap_or(""),
+            f.language.as_deref().unwrap_or(""),
+            f.sort_by.as_deref().unwrap_or(""),
+            f.studio.map(|v| v.to_string()).unwrap_or_default(),
+            f.network.map(|v| v.to_string()).unwrap_or_default(),
+        ),
+    }
+}
+
+async fn fetch_with_cache<T, F, Fut>(
+    cache: &dyn CatalogCache,
+    key: &str,
+    fetch: F,
+) -> Result<T, DomainError>
+where
+    T: Serialize + DeserializeOwned,
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<T, DomainError>>,
+{
+    let now = now_epoch_secs();
+    let cached = match cache.get(key).await {
+        Ok(Some(entry)) => {
+            let age = now.saturating_sub(entry.updated_at_epoch);
+            match serde_json::from_str::<T>(&entry.payload_json) {
+                Ok(value) => Some((value, age)),
+                Err(err) => {
+                    tracing::warn!(cache_key = key, error = %err, "discarding corrupt catalog cache entry");
+                    None
+                }
+            }
+        }
+        Ok(None) => None,
+        Err(err) => {
+            tracing::warn!(cache_key = key, error = %err, "failed to read catalog cache");
+            None
+        }
+    };
+
+    if let Some((_, age)) = &cached
+        && *age <= DISCOVERY_FRESH_TTL_SECS
+        && let Some((value, _)) = cached
+    {
+        return Ok(value);
+    }
+
+    let fresh_result = match tokio::time::timeout(DISCOVERY_TIMEOUT, fetch()).await {
+        Ok(res) => res,
+        Err(_) => Err(DomainError::Upstream {
+            service: "discovery",
+            message: format!("timed out after {}s", DISCOVERY_TIMEOUT.as_secs()),
+        }),
+    };
+
+    match fresh_result {
+        Ok(value) => {
+            if let Ok(json) = serde_json::to_string(&value)
+                && let Err(err) = cache.set(key, &json, now).await
+            {
+                tracing::warn!(cache_key = key, error = %err, "failed to write catalog cache");
+            }
+            Ok(value)
+        }
+        Err(err) => {
+            if let Some((stale_value, age)) = cached
+                && age <= DISCOVERY_STALE_TTL_SECS
+            {
+                tracing::warn!(
+                    cache_key = key,
+                    age_secs = age,
+                    error = %err,
+                    "serving stale catalog cache entry after upstream failure"
+                );
+                return Ok(stale_value);
+            }
+            Err(err)
+        }
+    }
+}
+
+async fn fetch_arr_queue_bounded(provider: &dyn ArrProvider) -> Vec<QueueItem> {
+    match tokio::time::timeout(ENRICH_TIMEOUT, provider.list_queue()).await {
+        Ok(Ok(items)) => items,
+        Ok(Err(DomainError::NotConfigured(_))) => Vec::new(),
+        Ok(Err(err)) => {
+            tracing::warn!(
+                media_type = provider.media_type().as_str(),
+                error = %err,
+                "failed to fetch *arr queue while enriching catalog"
+            );
+            Vec::new()
+        }
+        Err(_) => {
+            tracing::warn!(
+                media_type = provider.media_type().as_str(),
+                "timed out fetching *arr queue while enriching catalog"
+            );
+            Vec::new()
+        }
+    }
+}
+
 async fn fetch_queue_map(
     radarr: &dyn ArrProvider,
     sonarr: &dyn ArrProvider,
 ) -> HashMap<MediaKey, QueueItem> {
-    let mut map = HashMap::new();
+    let (radarr_items, sonarr_items) =
+        tokio::join!(fetch_arr_queue_bounded(radarr), fetch_arr_queue_bounded(sonarr));
 
-    for provider in [radarr, sonarr] {
-        match provider.list_queue().await {
-            Ok(items) => {
-                for item in items {
-                    if let Some(tmdb_id) = item.tmdb_id {
-                        map.entry(MediaKey {
-                            tmdb_id,
-                            media_type: item.media_type,
-                        })
-                        .or_insert(item);
-                    }
-                }
-            }
-            Err(DomainError::NotConfigured(_)) => {}
-            Err(err) => {
-                tracing::warn!(
-                    media_type = provider.media_type().as_str(),
-                    error = %err,
-                    "failed to fetch *arr queue while enriching catalog"
-                );
-            }
+    let mut map = HashMap::new();
+    for item in radarr_items.into_iter().chain(sonarr_items) {
+        if let Some(tmdb_id) = item.tmdb_id {
+            map.entry(MediaKey {
+                tmdb_id,
+                media_type: item.media_type,
+            })
+            .or_insert(item);
         }
     }
-
     map
 }
 
 async fn fetch_request_map(requests: &dyn RequestProvider) -> HashMap<MediaKey, RequestStatus> {
-    let list: Vec<MediaRequest> = match requests.list_requests().await {
-        Ok(items) => items,
-        Err(DomainError::NotConfigured(_)) => return HashMap::new(),
-        Err(err) => {
+    let list: Vec<MediaRequest> = match tokio::time::timeout(ENRICH_TIMEOUT, requests.list_requests()).await {
+        Ok(Ok(items)) => items,
+        Ok(Err(DomainError::NotConfigured(_))) => return HashMap::new(),
+        Ok(Err(err)) => {
             tracing::warn!(error = %err, "failed to fetch requests while enriching catalog");
+            return HashMap::new();
+        }
+        Err(_) => {
+            tracing::warn!("timed out fetching requests while enriching catalog");
             return HashMap::new();
         }
     };
@@ -309,6 +446,25 @@ async fn fetch_request_map(requests: &dyn RequestProvider) -> HashMap<MediaKey, 
             )
         })
         .collect()
+}
+
+async fn fetch_request_status(
+    requests: &dyn RequestProvider,
+    media_type: MediaType,
+    tmdb_id: i64,
+) -> Option<RequestStatus> {
+    match tokio::time::timeout(ENRICH_TIMEOUT, requests.request_status(media_type, tmdb_id)).await {
+        Ok(Ok(status)) => status,
+        Ok(Err(DomainError::NotConfigured(_))) => None,
+        Ok(Err(err)) => {
+            tracing::warn!(error = %err, "failed to fetch request status for details");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("timed out fetching request status for details");
+            None
+        }
+    }
 }
 
 #[cfg(test)]
@@ -541,6 +697,7 @@ mod tests {
             discovery: &discovery,
             requests: &requests,
             index_repo: &repo,
+            cache: &StubCache::default(),
             radarr: &radarr,
             sonarr: &sonarr,
         };
@@ -553,5 +710,111 @@ mod tests {
         assert_eq!(result[1].queue.as_ref().unwrap().progress_percent, 42.5);
         assert_eq!(result[2].availability, AvailabilityState::NotRequested);
         assert_eq!(result[2].request_status, Some(RequestStatus::Pending));
+    }
+
+    #[derive(Default)]
+    struct StubCache {
+        entries: std::sync::Mutex<HashMap<String, domain::ports::CachedEntry>>,
+    }
+
+    #[async_trait]
+    impl CatalogCache for StubCache {
+        async fn get(&self, key: &str) -> Result<Option<domain::ports::CachedEntry>, DomainError> {
+            Ok(self.entries.lock().unwrap().get(key).cloned())
+        }
+
+        async fn set(
+            &self,
+            key: &str,
+            payload_json: &str,
+            updated_at_epoch: i64,
+        ) -> Result<(), DomainError> {
+            self.entries.lock().unwrap().insert(
+                key.to_string(),
+                domain::ports::CachedEntry {
+                    payload_json: payload_json.to_string(),
+                    updated_at_epoch,
+                },
+            );
+            Ok(())
+        }
+    }
+
+    struct FailingDiscovery;
+
+    #[async_trait]
+    impl DiscoveryProvider for FailingDiscovery {
+        async fn trending(&self, _page: u32) -> Result<Vec<CatalogItem>, DomainError> {
+            Err(DomainError::Upstream {
+                service: "seerr",
+                message: "offline".to_string(),
+            })
+        }
+
+        async fn discover(
+            &self,
+            _feed: DiscoverFeed,
+            _page: u32,
+        ) -> Result<Vec<CatalogItem>, DomainError> {
+            self.trending(1).await
+        }
+
+        async fn search(&self, _query: &str, _page: u32) -> Result<Vec<CatalogItem>, DomainError> {
+            self.trending(1).await
+        }
+
+        async fn details(
+            &self,
+            _media_type: MediaType,
+            _tmdb_id: i64,
+        ) -> Result<MediaDetails, DomainError> {
+            Err(DomainError::Upstream {
+                service: "seerr",
+                message: "offline".to_string(),
+            })
+        }
+
+        async fn recommendations(
+            &self,
+            _media_type: MediaType,
+            _tmdb_id: i64,
+            _page: u32,
+        ) -> Result<Vec<CatalogItem>, DomainError> {
+            self.trending(1).await
+        }
+    }
+
+    #[tokio::test]
+    async fn serves_stale_cached_catalog_when_discovery_fails() {
+        let cache = StubCache::default();
+        let stale_payload = serde_json::to_string(&vec![catalog_item(
+            99,
+            MediaType::Movie,
+            "Cached Movie",
+        )])
+        .unwrap();
+        let stale_ts = now_epoch_secs() - DISCOVERY_FRESH_TTL_SECS - 60;
+        cache.set("trending:p1", &stale_payload, stale_ts).await.unwrap();
+
+        let deps = CatalogDeps {
+            discovery: &FailingDiscovery,
+            requests: &StubRequests(Err("seerr")),
+            index_repo: &StubRepo(Vec::new()),
+            cache: &cache,
+            radarr: &StubArr {
+                media_type: MediaType::Movie,
+                queue: Vec::new(),
+                fail: true,
+            },
+            sonarr: &StubArr {
+                media_type: MediaType::Series,
+                queue: Vec::new(),
+                fail: true,
+            },
+        };
+
+        let items = get_unified_trending(&deps, 1).await.unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].catalog.title, "Cached Movie");
     }
 }

@@ -2,8 +2,8 @@
 import { onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type MediaType, type PlaybackInfo, type PlaybackProgressEvent } from '../api'
-import VideoPlayer from '../components/VideoPlayer.vue'
-import { playbackProvider } from '../playback'
+import VideoPlayer from '../components/video-player/VideoPlayer.vue'
+import { playbackProvider } from '../providers/playback'
 import { appState } from '../state'
 
 const route = useRoute()
@@ -127,7 +127,7 @@ function handlePlaybackProgress(payload: {
   positionSeconds: number
   isPaused: boolean
 }) {
-  void api.reportPlaybackProgress({
+  void api.playback.progress({
     item_id: payload.info.jellyfin_id,
     media_source_id: payload.info.media_source_id,
     play_session_id: payload.info.play_session_id,

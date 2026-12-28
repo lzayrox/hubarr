@@ -40,7 +40,7 @@ export class CatalogState {
     if (!silent) this.loadingTrending = true
     this.error = null
     try {
-      this.trending = await api.getTrending(page)
+      this.trending = await api.catalog.trending(page)
     } catch (err) {
       this.error = formatApiError(err)
     } finally {
@@ -51,41 +51,101 @@ export class CatalogState {
   async loadDiscover(silent = false): Promise<void> {
     if (!silent) this.loadingTrending = true
     this.error = null
-    try {
-      const [trending, popularMovies, upcomingMovies, popularSeries, upcomingSeries] =
-        await Promise.all([
-          api.getTrending(1),
-          api.getPopularMovies(1),
-          api.getUpcomingMovies(1),
-          api.getPopularSeries(1),
-          api.getUpcomingSeries(1),
-        ])
-      this.trending = trending
-      this.popularMovies = popularMovies
-      this.upcomingMovies = upcomingMovies
-      this.popularSeries = popularSeries
-      this.upcomingSeries = upcomingSeries
-    } catch (err) {
-      this.error = formatApiError(err)
-    } finally {
+    let lastError: string | null = null
+    let succeeded = 0
+
+    const run = async (
+      task: () => Promise<UnifiedMediaItem[]>,
+      assign: (items: UnifiedMediaItem[]) => void,
+    ) => {
+      try {
+        const items = await task()
+        assign(items)
+        succeeded += 1
+      } catch (err) {
+        lastError = formatApiError(err)
+      }
+    }
+
+    const trendingTask = run(
+      () => api.catalog.trending(1),
+      (items) => {
+        this.trending = items
+      },
+    ).finally(() => {
       if (!silent) this.loadingTrending = false
+    })
+
+    await Promise.all([
+      trendingTask,
+      run(
+        () => api.catalog.popularMovies(1),
+        (items) => {
+          this.popularMovies = items
+        },
+      ),
+      run(
+        () => api.catalog.upcomingMovies(1),
+        (items) => {
+          this.upcomingMovies = items
+        },
+      ),
+      run(
+        () => api.catalog.popularSeries(1),
+        (items) => {
+          this.popularSeries = items
+        },
+      ),
+      run(
+        () => api.catalog.upcomingSeries(1),
+        (items) => {
+          this.upcomingSeries = items
+        },
+      ),
+    ])
+
+    if (succeeded === 0 && lastError) {
+      this.error = lastError
     }
   }
 
   async loadAnime(silent = false): Promise<void> {
     if (!silent) this.loadingAnime = true
     this.error = null
-    try {
-      const [animeSeries, animeMovies] = await Promise.all([
-        api.getAnimeSeries(1),
-        api.getAnimeMovies(1),
-      ])
-      this.animeSeries = animeSeries
-      this.animeMovies = animeMovies
-    } catch (err) {
-      this.error = formatApiError(err)
-    } finally {
-      if (!silent) this.loadingAnime = false
+    let lastError: string | null = null
+    let succeeded = 0
+
+    const run = async (
+      task: () => Promise<UnifiedMediaItem[]>,
+      assign: (items: UnifiedMediaItem[]) => void,
+    ) => {
+      try {
+        const items = await task()
+        assign(items)
+        succeeded += 1
+      } catch (err) {
+        lastError = formatApiError(err)
+      }
+    }
+
+    await Promise.all([
+      run(
+        () => api.catalog.animeSeries(1),
+        (items) => {
+          this.animeSeries = items
+        },
+      ),
+      run(
+        () => api.catalog.animeMovies(1),
+        (items) => {
+          this.animeMovies = items
+        },
+      ),
+    ])
+
+    if (!silent) this.loadingAnime = false
+    if (succeeded === 0 && lastError) {
+      this.error = lastError
     }
   }
 
@@ -93,14 +153,14 @@ export class CatalogState {
     const missing = configs.filter((cfg) => !this.dynamicRows[cfg.id]?.length && !this.loadingRows[cfg.id])
     if (!missing.length) return
 
-    await Promise.all(
+    await Promise.allSettled(
       missing.map(async (cfg) => {
         this.loadingRows[cfg.id] = true
         try {
-          const items = await api.discover(cfg.params)
+          const items = await api.catalog.discover(cfg.params)
           this.dynamicRows[cfg.id] = cfg.params.sort === 'vote_average.desc' ? items : shuffleItems(items)
-        } catch (err) {
-          this.error = formatApiError(err)
+        } catch {
+          return
         } finally {
           this.loadingRows[cfg.id] = false
         }
@@ -114,7 +174,7 @@ export class CatalogState {
     try {
       let items: UnifiedMediaItem[]
       if (company.mediaType) {
-        items = await api.discover({
+        items = await api.catalog.discover({
           type: company.mediaType,
           studio: company.kind === 'studio' ? company.id : undefined,
           network: company.kind === 'network' ? company.id : undefined,
@@ -125,8 +185,8 @@ export class CatalogState {
       } else {
         items =
           company.kind === 'studio'
-            ? await api.getByStudio(company.id, page)
-            : await api.getByNetwork(company.id, page)
+            ? await api.catalog.byStudio(company.id, page)
+            : await api.catalog.byNetwork(company.id, page)
       }
       if (this.providerFeed?.company.id !== company.id || this.providerFeed.company.kind !== company.kind) {
         return
@@ -155,7 +215,7 @@ export class CatalogState {
     this.loadingSearch = true
     this.error = null
     try {
-      const results = await api.search(trimmed, page)
+      const results = await api.catalog.search(trimmed, page)
       if (this.searchQuery !== trimmed) return
       this.searchResults = results
     } catch (err) {
@@ -169,7 +229,7 @@ export class CatalogState {
     this.loadingDetails = true
     this.error = null
     try {
-      const details = await api.getDetails(mediaType, tmdbId)
+      const details = await api.catalog.details(mediaType, tmdbId)
       this.selectedDetails = details
       this.syncItemFromDetails(details)
       return details

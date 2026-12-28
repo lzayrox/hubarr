@@ -40,9 +40,18 @@ withDefaults(
     background: linear-gradient(
       90deg,
       transparent 0%,
-      color-mix(in srgb, var(--gray-7) 26%, transparent) 50%,
+      rgba(128, 128, 128, 0.22) 50%,
       transparent 100%
     );
+
+    @supports (color: color-mix(in srgb, red, blue)) {
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        color-mix(in srgb, var(--gray-7) 26%, transparent) 50%,
+        transparent 100%
+      );
+    }
     animation: skeleton-shimmer 1.45s ease-in-out infinite;
   }
 

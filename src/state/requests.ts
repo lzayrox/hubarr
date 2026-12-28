@@ -10,7 +10,7 @@ export class RequestsState {
     if (!silent) this.loading = true
     this.error = null
     try {
-      this.items = await api.listRequests()
+      this.items = await api.requests.list()
     } catch (err) {
       this.error = formatApiError(err)
     } finally {
@@ -22,7 +22,7 @@ export class RequestsState {
     this.submitting = true
     this.error = null
     try {
-      const created = await api.createRequest(payload)
+      const created = await api.requests.create(payload)
       this.items.unshift(created)
       return created
     } catch (err) {
